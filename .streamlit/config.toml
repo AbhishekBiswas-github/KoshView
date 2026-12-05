@@ -1,0 +1,14 @@
+[server]
+# Reachable from this computer only.
+address = "localhost"
+showEmailPrompt = false
+# Megabytes. Matches the limit in app/agents/graph.py.
+maxUploadSize = 10
+
+[theme]
+# Starting theme. The toggle in the app header switches it.
+base = "light"
+primaryColor = "#10b981"
+
+[browser]
+gatherUsageStats = false

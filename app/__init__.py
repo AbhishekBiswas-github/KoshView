@@ -1,0 +1,1 @@
+"""KoshView application package."""
