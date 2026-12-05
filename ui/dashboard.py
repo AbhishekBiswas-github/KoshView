@@ -1,16 +1,19 @@
 """Investment Dashboard tab. It only displays numbers computed in `app/services/`."""
 
+from decimal import Decimal
+
 import altair as alt
 import streamlit as st
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from streamlit import config
+from streamlit.delta_generator import DeltaGenerator
 
 from app.db.models import AssetClass, SalaryComponent
 from app.db.session import get_engine
 from app.services.portfolio import HoldingRow, Summary, summarise
 from app.services.prices import refresh_prices
-from ui.formatting import inr, percent, units
+from ui.formatting import DASH, inr, percent, units
 
 # Colour follows the category, never its rank. (light, dark) pairs.
 _COLOURS = {
@@ -20,6 +23,13 @@ _COLOURS = {
     "Other": ("#f2a600", "#d28e05"),
     "Commodities": ("#ee7fac", "#e24d8b"),
 }
+
+
+# One hue for the fund charts, apart from the category colours above.
+_BAR_COLOUR = "#7c5cd6"
+
+# One fixed height, so a card with a gain badge is no taller than one without.
+_CARD = {"border": True, "height": 140}
 
 
 def _colour(category: str) -> str:
@@ -60,6 +70,45 @@ def _allocation_chart(summary: Summary) -> None:
     st.altair_chart(chart, width="stretch")
     st.dataframe(
         [{k: row[k] for k in ("Category", "Value", "Share")} for row in data],
+        hide_index=True,
+        width="stretch",
+    )
+
+
+def _distribution_chart(title: str, label: str, values: dict[str, Decimal]) -> None:
+    """Interactive bars of mutual fund value; hovering picks out one bar."""
+    st.subheader(title, anchor=False)
+    total = sum(values.values(), Decimal(0))
+    if not total:
+        st.caption("No priced mutual funds yet.")
+        return
+    # Floats only to draw the bars; every printed figure comes from the Decimals.
+    data = [
+        {
+            label: name.removesuffix(" Mutual Fund"),
+            "Amount": float(value),
+            "Value": inr(value),
+            "Share": percent(value / total),
+        }
+        for name, value in values.items()
+    ]
+    hover = alt.selection_point(on="pointerover", clear="pointerout", fields=[label])
+    chart = (
+        alt.Chart(alt.Data(values=data))
+        .mark_bar(cornerRadiusEnd=4)
+        .encode(
+            x=alt.X("Amount:Q", title="Current value (₹)", axis=alt.Axis(format="~s")),
+            y=alt.Y(f"{label}:N", sort=None, title=None),
+            color=alt.value(_BAR_COLOUR),
+            opacity=alt.condition(hover, alt.value(1.0), alt.value(0.4)),
+            tooltip=[f"{label}:N", "Value:N", "Share:N"],
+        )
+        .add_params(hover)
+        .properties(height=260)
+    )
+    st.altair_chart(chart, width="stretch")
+    st.dataframe(
+        [{k: row[k] for k in (label, "Value", "Share")} for row in data],
         hide_index=True,
         width="stretch",
     )
@@ -120,6 +169,34 @@ def _holding_row(row: HoldingRow) -> dict[str, str]:
     }
 
 
+def _transactions_table(summary: Summary) -> None:
+    st.subheader(f"Transactions in FY {summary.financial_year}", anchor=False)
+    if not summary.year_transactions:
+        st.caption(
+            "No stock or mutual fund transactions dated in this financial year. "
+            "Upload transaction files: a holdings statement does not list them."
+        )
+        return
+    st.dataframe(
+        [
+            {
+                "Date": row.date.isoformat(),
+                "Asset": _SECTIONS[row.asset_class],
+                "Name": row.name,
+                "Type": row.txn_type.replace("_", " ").capitalize(),
+                "Units": DASH if row.units is None else units(row.units),
+                "Price": inr(row.price, 2),
+                "Amount": inr(row.amount, 2),
+                "Charges": inr(row.fees, 2),
+                "Source doc": f"#{row.source_doc_id}",
+            }
+            for row in summary.year_transactions
+        ],
+        hide_index=True,
+        width="stretch",
+    )
+
+
 def _holdings_tables(summary: Summary) -> None:
     for asset_class, title in _SECTIONS.items():
         rows = [r for r in summary.holdings if r.asset_class == asset_class]
@@ -169,6 +246,41 @@ def _salary_table() -> None:
     )
 
 
+def _value_card(column: DeltaGenerator, label: str, value: Decimal, gain: Decimal | None) -> None:
+    # The percentage is shown for a gain only: Streamlit draws it as a green up arrow.
+    delta = percent(gain) if gain and gain > 0 else None
+    column.metric(label, inr(value), delta=delta, **_CARD)
+
+
+def _income_widgets(summary: Summary) -> None:
+    funds, stocks, salary = st.columns(3)
+    funds.metric("Mutual funds invested", inr(summary.mutual_fund_invested), **_CARD)
+    _value_card(
+        funds, "Mutual funds current value", summary.mutual_fund_value, summary.mutual_fund_gain
+    )
+    stocks.metric("Stocks invested", inr(summary.stock_invested), **_CARD)
+    _value_card(stocks, "Stocks current value", summary.stock_value, summary.stock_gain)
+    months = summary.salary_months
+    salary.metric(
+        "Salary (net pay)",
+        inr(summary.salary_net) if months else DASH,
+        help=f"Take-home pay on the salary slips uploaded: {months} month(s), across all years.",
+        **_CARD,
+    )
+    note = "Purchases and SIPs in your uploaded transactions, including charges. "
+    if summary.invested_this_year is None:
+        note = "Needs transaction files: a holdings statement has no purchase dates."
+    elif summary.undated:
+        names = ", ".join(_SECTIONS[c].lower() for c in summary.undated)
+        note += f"Not counted, for lack of transactions: {names}."
+    salary.metric(
+        f"Invested in FY {summary.financial_year}",
+        inr(summary.invested_this_year),
+        help=note,
+        **_CARD,
+    )
+
+
 def _refresh() -> None:
     with st.spinner("Fetching prices…"), Session(get_engine()) as session:
         report = refresh_prices(session)
@@ -192,20 +304,14 @@ def dashboard_page() -> None:
         summary = summarise(session)
     if not summary.holdings and not summary.incomplete:
         st.info("Upload your investment statements under Documents & Review.")
+        if summary.salary_months:
+            _income_widgets(summary)
+        if summary.year_transactions:  # everything bought this year may be sold again
+            _transactions_table(summary)
         _salary_table()
         return
 
-    columns = st.columns(4)
-    columns[0].metric("Net worth", inr(summary.net_worth), border=True)
-    columns[1].metric("Total invested", inr(summary.invested), border=True)
-    columns[2].metric("Overall XIRR", percent(summary.xirr), border=True)
-    columns[3].metric("Unrealised gain", inr(summary.unrealised), border=True)
-    st.caption("Investments only: bank balances and other assets are not included.")
-    if summary.statement_dates:
-        st.caption(
-            "Overall XIRR needs dated transactions, which holdings statements do not have. "
-            "Any XIRR a statement reports is shown with its table."
-        )
+    _income_widgets(summary)
     if summary.superseded:
         names = ", ".join(_SECTIONS[c].lower() for c in summary.superseded)
         st.warning(
@@ -224,10 +330,14 @@ def dashboard_page() -> None:
             "Upload the earlier trades. Bonus shares and splits are not supported yet."
         )
 
-    allocation, history = st.columns([1, 2])
+    allocation, fund_house, cap = st.columns(3)
     with allocation:
         _allocation_chart(summary)
-    with history:
-        _history_chart(summary)
+    with fund_house:
+        _distribution_chart("Funds by fund house", "Fund house", summary.fund_houses)
+    with cap:
+        _distribution_chart("Funds by cap category", "Cap category", summary.cap_categories)
+    _history_chart(summary)
+    _transactions_table(summary)
     _holdings_tables(summary)
     _salary_table()

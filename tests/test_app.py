@@ -12,7 +12,14 @@ from streamlit.testing.v1 import AppTest
 from app.config import PROJECT_ROOT
 from app.db.models import AssetClass, Document, Transaction, User
 from app.db.session import get_engine, init_db
-from app.services.auth import authenticate, create_account, delete_account, has_account
+from app.services.auth import (
+    authenticate,
+    create_account,
+    delete_account,
+    has_account,
+    is_session_active,
+    start_session,
+)
 
 
 def _transaction(doc_id: int) -> Transaction:
@@ -57,7 +64,8 @@ def _app() -> AppTest:
 
 def _logged_in_app() -> AppTest:
     app = AppTest.from_file(str(PROJECT_ROOT / "ui" / "streamlit_app.py"))
-    app.session_state["authenticated"] = True
+    init_db()
+    app.session_state["login_token"] = start_session()
     return app.run(timeout=60)
 
 
@@ -118,6 +126,18 @@ def test_account_rules_and_password_storage() -> None:
 
     delete_account()
     assert not authenticate("tester", "synthetic-pass")
+
+
+def test_account_reset_logs_out_open_tabs() -> None:
+    app = _logged_in_app()
+    token = app.session_state["login_token"]
+    assert is_session_active(token)
+
+    delete_account()
+    app.run(timeout=60)
+
+    assert not is_session_active(token)
+    assert _titles(app) == ["KoshView"]
 
 
 def test_streamlit_app_renders() -> None:

@@ -174,3 +174,30 @@ def test_refresh_stores_prices_and_reports_gaps(monkeypatch: pytest.MonkeyPatch)
     assert (report.updated, report.missing) == (1, ["ETH"])
     assert summary.unpriced == ["ETH"]
     assert summary.net_worth == Decimal("2994000.00")
+
+
+def test_investment_this_financial_year_counts_purchases_only() -> None:
+    init_db()
+    graph.ingest(samples.CRYPTO_CSV)  # buys in April and May 2025
+
+    with Session(get_engine()) as session:
+        during = summarise(session, dt.date(2025, 12, 1))
+        after = summarise(session, dt.date(2026, 4, 1))
+
+    assert (during.financial_year, after.financial_year) == ("2025-26", "2026-27")
+    assert during.invested_this_year > 0
+    assert after.invested_this_year == 0
+
+
+def test_lists_only_this_financial_years_transactions_newest_first() -> None:
+    result = graph.ingest(samples.STOCK_CSV)  # trades in FY 2023-24 and 2024-25
+    graph.ingest(samples.CRYPTO_CSV)
+
+    with Session(get_engine()) as session:
+        rows = summarise(session, dt.date(2025, 3, 1)).year_transactions
+
+    assert [(r.date, r.txn_type) for r in rows] == [
+        (dt.date(2025, 1, 10), "sell"),
+        (dt.date(2024, 6, 10), "buy"),
+    ]
+    assert {r.source_doc_id for r in rows} == {result.document_id}

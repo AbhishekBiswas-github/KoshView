@@ -25,14 +25,22 @@ def _money(value: Decimal | None) -> Decimal:
 
 def _trade(table: Table, row: list[Cell]) -> StockTrade:
     quantity = parse_number(get(table, row, "quantity"), "quantity")
-    price = parse_number(get(table, row, "price"), "price")
-    if quantity is None or price is None:
-        raise ValueError("quantity" if quantity is None else "price")
+    if quantity is None:
+        raise ValueError("quantity")
     quantity = abs(quantity)  # some brokers sign sells
-    amount = _money(quantity * price)
+    price = parse_number(get(table, row, "price"), "price")
     printed = parse_number(get(table, row, "amount"), "amount")
-    if printed is not None and abs(_money(printed) - amount) > max(Decimal(1), amount / 200):
-        raise ValueError("amount")  # not quantity x price: the columns may be wrong
+    if "price" not in table.columns:  # an order history: the value of the whole order
+        if printed is None or not quantity:
+            raise ValueError("amount" if printed is None else "quantity")
+        amount = _money(printed)
+        price = (amount / quantity).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+    else:
+        if price is None:
+            raise ValueError("price")
+        amount = _money(quantity * price)
+        if printed is not None and abs(_money(printed) - amount) > max(Decimal(1), amount / 200):
+            raise ValueError("amount")  # not quantity x price: the columns may be wrong
 
     symbol = str(get(table, row, "symbol")).upper().removesuffix("-EQ")
     exchange = str(get(table, row, "exchange")).upper()
@@ -55,8 +63,12 @@ def _trade(table: Table, row: list[Cell]) -> StockTrade:
 def extract_stock_trades(table: Table) -> Extraction:
     result = Extraction()
     instruments: dict[str, InstrumentInfo] = {}
-    skipped = 0
+    skipped = unexecuted = 0
     for number, row in table.rows:
+        status = str(get(table, row, "status")).lower()
+        if status and status != "executed":
+            unexecuted += 1
+            continue
         segment = str(get(table, row, "segment")).upper()
         if segment and segment not in ("EQ", "EQUITY"):
             skipped += 1
@@ -96,6 +108,8 @@ def extract_stock_trades(table: Table) -> Extraction:
         )
     if skipped:
         result.warnings.append(f"Skipped {skipped} non-equity rows (F&O, MF and so on).")
+    if unexecuted:
+        result.warnings.append(f"Skipped {unexecuted} orders that were not executed.")
     if not result.entries:
         raise ExtractionError("No equity trades were found.")
     result.instruments = list(instruments.values())

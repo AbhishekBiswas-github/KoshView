@@ -1,13 +1,17 @@
 """Login screen and sidebar account button.
 
-The login lives in the Streamlit session, so reloading the page asks for it again.
+A login lasts until "Log out" or a password reset. The browser keeps a random token
+in a cookie, which survives reloads and restarts of the app.
 """
 
 import streamlit as st
 
 from app.services import auth
 
-_KEY = "authenticated"
+_KEY = "login_token"
+_COOKIE = "koshview_login"
+# Browsers cap a cookie's life at 400 days. Each visit starts the period again.
+_COOKIE_SECONDS = 400 * 24 * 60 * 60
 _SHOW_FORM = "show_login_form"
 
 
@@ -30,7 +34,7 @@ def _create_account_form() -> None:
     except ValueError as error:
         st.error(str(error))
         return
-    st.session_state[_KEY] = True
+    st.session_state[_KEY] = auth.start_session()
     st.rerun()
 
 
@@ -46,12 +50,33 @@ def _login_form() -> None:
     if not auth.authenticate(username, password):
         st.error("Wrong username or password.")
         return
-    st.session_state[_KEY] = True
+    st.session_state[_KEY] = auth.start_session()
     st.rerun()
 
 
 def is_logged_in() -> bool:
-    return bool(st.session_state.get(_KEY))
+    """Check this tab's token, or the browser's cookie after a reload.
+
+    The database is asked on every run, so a password reset also ends open tabs.
+    """
+    token = st.session_state.get(_KEY) or st.context.cookies.get(_COOKIE)
+    if not isinstance(token, str) or not auth.is_session_active(token):
+        st.session_state.pop(_KEY, None)
+        return False
+    st.session_state[_KEY] = token
+    return True
+
+
+def remember_login() -> None:
+    """Save the token in the browser. Streamlit can read cookies but not set them."""
+    token = st.session_state.get(_KEY)
+    if token:
+        # Safe to place in the script: is_logged_in() matched it to a token we issued.
+        st.html(
+            f"<script>document.cookie = '{_COOKIE}={token}; Max-Age={_COOKIE_SECONDS};"
+            " Path=/; SameSite=Strict';</script>",
+            unsafe_allow_javascript=True,
+        )
 
 
 def _show_form() -> None:
@@ -59,6 +84,8 @@ def _show_form() -> None:
 
 
 def _log_out() -> None:
+    # The cookie may linger in the browser, but its token no longer works.
+    auth.end_session(st.session_state.get(_KEY, ""))
     # Drop everything, so no financial data outlives the login.
     st.session_state.clear()
 

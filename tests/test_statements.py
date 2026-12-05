@@ -12,7 +12,7 @@ from streamlit.testing.v1 import AppTest
 
 from app.agents.graph import ingest
 from app.config import PROJECT_ROOT
-from app.db.models import DocumentStatus, ReportedHolding, SalaryComponent
+from app.db.models import DocumentStatus, ReportedHolding, SalaryComponent, Transaction
 from app.db.session import get_engine, init_db
 from app.schemas.ledger import DocType
 from app.services.portfolio import summarise
@@ -131,6 +131,9 @@ def test_holdings_statements_drive_the_dashboard_numbers() -> None:
     assert (summary.invested, summary.net_worth) == (Decimal(1430), Decimal(1830))
     assert summary.allocation == {"Equity": Decimal(1530), "Commodities": Decimal(300)}
     assert summary.xirr is None
+    assert summary.mutual_fund_gain == Decimal("0.1")
+    assert summary.fund_houses == {"Sample AMC": Decimal(330)}
+    assert summary.cap_categories == {"ELSS": Decimal(330)}
     assert list(summary.reported_xirr.values()) == [Decimal("0.0309")]
     assert sorted(f for f in folios if f) == ["1111", "2222"]
     # Both classes are only known from the later date.
@@ -189,4 +192,53 @@ def test_dashboard_renders_statements_and_salary() -> None:
     page = AppTest.from_string(script).run(timeout=60)
 
     assert not page.exception
+    assert [m.value for m in page.metric] == ["₹300", "₹330", "₹1,130", "₹1,500", "₹65,200", "—"]
     assert [h.value for h in page.subheader][-3:] == ["Mutual funds", "Stocks", "Salary slips"]
+    assert page.metric[1].delta == "10.00%"
+    assert page.metric[3].delta == "32.74%"
+    titles = [h.value for h in page.subheader]
+    assert titles[:3] == ["Asset allocation", "Funds by fund house", "Funds by cap category"]
+
+
+def test_mutual_fund_transaction_history_keeps_identical_purchases() -> None:
+    header = ["Scheme Name", "Transaction Type", "Units", "NAV", "Amount", "Date"]
+    buy = ["Sample Fund Direct Growth", "PURCHASE", "10", "100", "1,000", "06 Apr 2026"]
+    sell = ["Sample Fund Direct Growth", "REDEEM", "5", "110", "550", "09 Apr 2026"]
+    result = ingest(_xlsx([["PAN", "ABCDE1234F"], header, [], buy, buy, sell]))
+
+    assert (result.doc_type, result.added) == (DocType.MF_TRANSACTIONS, 3)
+    with Session(get_engine()) as session:
+        summary = summarise(session, today=dt.date(2026, 12, 5))
+    assert summary.invested_this_year == Decimal(2000)
+
+
+def test_stock_order_history_without_a_price_column() -> None:
+    header = ["Symbol", "ISIN", "Type", "Quantity", "Value", "Execution date and time"]
+    rows = [
+        ["SAMPLECO", "INE000A01001", "BUY", 2.0, 251.26, "15-04-2026 12:12 PM", "Executed"],
+        ["SAMPLECO", "INE000A01001", "BUY", 1.0, 100.0, "16-04-2026 12:12 PM", "Cancelled"],
+    ]
+    result = ingest(_xlsx([header + ["Order status"], *rows]))
+
+    assert (result.doc_type, result.added) == (DocType.STOCK_TRADEBOOK, 1)
+    assert "not executed" in result.message
+    with Session(get_engine()) as session:
+        trade = session.scalars(select(Transaction)).one()
+    assert (trade.price, trade.amount) == (Decimal("125.63"), Decimal("251.26"))
+
+
+def test_upload_table_lists_only_files_that_were_added() -> None:
+    ingest(_stock_file())
+    assert ingest(_stock_file(invested=9999.0)).status == DocumentStatus.NEEDS_REVIEW
+    script = (
+        f"import sys\nsys.path.insert(0, {str(PROJECT_ROOT)!r})\n"
+        "from ui.documents import documents_page\ndocuments_page()\n"
+    )
+    page = AppTest.from_string(script).run(timeout=60)
+
+    assert not page.exception
+    assert page.dataframe[0].value["Type"].tolist() == ["Stock holdings (Excel)"]
+    assert [s.label for s in page.selectbox] == ["Document type"]
+
+    page.button[0].click().run(timeout=60)  # no file chosen
+    assert page.toast[0].value == "Choose a file to upload."

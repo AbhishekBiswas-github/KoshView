@@ -24,6 +24,7 @@ from app.agents.extractors.broker import extract_stock_trades
 from app.agents.extractors.cas import extract_cas, read_cas
 from app.agents.extractors.crypto import extract_crypto_trades
 from app.agents.extractors.holdings_statement import extract_holdings
+from app.agents.extractors.mf_transactions import extract_mf_transactions
 from app.agents.extractors.salary_slip import parse_salary_slip, pdf_text
 from app.db.models import Document, DocumentStatus
 from app.db.session import get_engine
@@ -84,6 +85,8 @@ def _extract(state: _State) -> _State:
             extraction = parse_salary_slip(text)
         elif found.doc_type in (DocType.MF_HOLDINGS, DocType.STOCK_HOLDINGS):
             extraction = extract_holdings(found.sheets)
+        elif found.doc_type == DocType.MF_TRANSACTIONS:
+            extraction = extract_mf_transactions(found.table)
         elif found.doc_type == DocType.STOCK_TRADEBOOK:
             extraction = extract_stock_trades(found.table)
         else:
