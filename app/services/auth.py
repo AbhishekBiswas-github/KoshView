@@ -15,7 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import User
+from app.db.models import LoginSession, User
 from app.db.session import get_engine
 
 MIN_PASSWORD_LENGTH = 8
@@ -79,8 +79,35 @@ def authenticate(username: str, password: str) -> bool:
     return password_matches and _normalise(username) == user.username
 
 
-def delete_account() -> None:
+def _token_hash(token: str) -> str:
+    # The token is long and random, so a fast unsalted hash is enough.
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def start_session() -> str:
+    """Return a new token that keeps one browser logged in until it is ended."""
+    token = secrets.token_urlsafe(32)
     with Session(get_engine()) as session:
+        session.add(LoginSession(token_hash=_token_hash(token)))
+        session.commit()
+    return token
+
+
+def is_session_active(token: str) -> bool:
+    with Session(get_engine()) as session:
+        return session.get(LoginSession, _token_hash(token)) is not None
+
+
+def end_session(token: str) -> None:
+    with Session(get_engine()) as session:
+        session.execute(delete(LoginSession).where(LoginSession.token_hash == _token_hash(token)))
+        session.commit()
+
+
+def delete_account() -> None:
+    """Remove the account and log out every browser."""
+    with Session(get_engine()) as session:
+        session.execute(delete(LoginSession))
         session.execute(delete(User))
         session.commit()
 

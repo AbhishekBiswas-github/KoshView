@@ -136,6 +136,17 @@ class User(Base):
     )
 
 
+class LoginSession(Base):
+    """A browser that stays logged in. Only a hash of its token is stored."""
+
+    __tablename__ = "login_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)  # SHA-256 hex
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class Document(Base):
     """An uploaded file. Only its hash is kept, not the file or its name."""
 

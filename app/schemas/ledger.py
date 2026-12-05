@@ -18,6 +18,7 @@ class DocType(StrEnum):
     MF_HOLDINGS = "mf_holdings"
     STOCK_HOLDINGS = "stock_holdings"
     SALARY_SLIP = "salary_slip"
+    MF_TRANSACTIONS = "mf_transactions"
 
 
 PDF_TYPES = {DocType.MF_CAS, DocType.SALARY_SLIP}

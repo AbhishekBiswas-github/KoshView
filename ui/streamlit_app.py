@@ -10,7 +10,12 @@ from streamlit import config
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.db.session import init_db  # noqa: E402
-from ui.auth import is_logged_in, login_screen, sidebar_account  # noqa: E402
+from ui.auth import (  # noqa: E402
+    is_logged_in,
+    login_screen,
+    remember_login,
+    sidebar_account,
+)
 from ui.dashboard import dashboard_page  # noqa: E402
 from ui.documents import documents_page  # noqa: E402
 from ui.theme import theme_toggle  # noqa: E402
@@ -85,6 +90,8 @@ def main() -> None:
 
     st.divider()
     st.caption(DISCLAIMER)
+    if logged_in:
+        remember_login()
 
 
 main()

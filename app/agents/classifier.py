@@ -10,6 +10,7 @@ from decimal import Decimal
 from app.agents import llm
 from app.agents.extractors import tabular
 from app.agents.extractors.holdings_statement import find_holdings_table
+from app.agents.extractors.mf_transactions import find_mf_transactions_table
 from app.agents.extractors.salary_slip import looks_like_salary_slip, pdf_text
 from app.schemas.ledger import PDF_TYPES, DocType, ExtractionError, UnreadableDocument
 
@@ -20,7 +21,7 @@ CONFIDENCE_THRESHOLD = Decimal("0.8")
 class Classification:
     doc_type: DocType | None
     confidence: Decimal
-    table: tabular.Table | None = None  # for trade exports
+    table: tabular.Table | None = None  # for lists of transactions
     sheets: list | None = None  # for holdings statements, which have totals above the table
 
 
@@ -80,6 +81,11 @@ def classify(content: bytes, chosen: DocType | None = None, password: str = "") 
     if holdings is not None and chosen in (None, holdings[0]):
         return Classification(holdings[0], Decimal(1), sheets=sheets)
     if chosen in (DocType.MF_HOLDINGS, DocType.STOCK_HOLDINGS):
+        raise ExtractionError("The columns needed for that document type were not found.")
+    history = find_mf_transactions_table(sheets)
+    if history is not None and chosen in (None, DocType.MF_TRANSACTIONS):
+        return Classification(DocType.MF_TRANSACTIONS, Decimal(1), history)
+    if chosen == DocType.MF_TRANSACTIONS:
         raise ExtractionError("The columns needed for that document type were not found.")
     if chosen is not None:
         table = tabular.find_table(sheets, chosen)

@@ -24,14 +24,21 @@ _HEADER_SEARCH_ROWS = 40
 STOCK_ALIASES: dict[str, tuple[str, ...]] = {
     "symbol": ("symbol", "tradingsymbol", "trading_symbol", "scrip", "scrip_name", "stock_symbol"),
     "isin": ("isin", "isin_code"),
-    "date": ("trade_date", "date", "transaction_date", "order_date"),
+    "date": (
+        "trade_date",
+        "date",
+        "transaction_date",
+        "order_date",
+        "execution_date_and_time",
+    ),
     "side": ("trade_type", "buy_sell", "side", "type", "action", "transaction_type"),
     "quantity": ("quantity", "qty", "traded_qty", "trade_quantity"),
     "price": ("price", "trade_price", "rate", "average_price", "avg_price"),
     "amount": ("amount", "trade_value", "value", "gross_amount"),
     "exchange": ("exchange", "exch"),
     "segment": ("segment",),
-    "trade_id": ("trade_id", "trade_no", "trade_number"),
+    "trade_id": ("trade_id", "trade_no", "trade_number", "exchange_order_id"),
+    "status": ("order_status",),
     "brokerage": ("brokerage",),
     "stt": ("stt", "securities_transaction_tax"),
     "other_charges": ("other_charges", "other_charge"),
@@ -54,7 +61,13 @@ CRYPTO_ALIASES: dict[str, tuple[str, ...]] = {
 ALIASES = {DocType.STOCK_TRADEBOOK: STOCK_ALIASES, DocType.CRYPTO_TRADES: CRYPTO_ALIASES}
 # A file needs at least one field from each group.
 REQUIRED: dict[DocType, tuple[tuple[str, ...], ...]] = {
-    DocType.STOCK_TRADEBOOK: (("symbol",), ("date",), ("side",), ("quantity",), ("price",)),
+    DocType.STOCK_TRADEBOOK: (
+        ("symbol",),
+        ("date",),
+        ("side",),
+        ("quantity",),
+        ("price", "amount"),  # an order history gives only the value
+    ),
     DocType.CRYPTO_TRADES: (("asset", "pair"), ("date",), ("side",), ("quantity",), ("price",)),
 }
 # Headers that only one of the two kinds uses.

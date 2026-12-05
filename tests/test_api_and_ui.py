@@ -46,11 +46,14 @@ def test_dashboard_shows_figures_from_the_ledger() -> None:
     page = _page("dashboard")
     assert not page.exception
     assert [m.label for m in page.metric] == [
-        "Net worth",
-        "Total invested",
-        "Overall XIRR",
-        "Unrealised gain",
+        "Mutual funds invested",
+        "Mutual funds current value",
+        "Stocks invested",
+        "Stocks current value",
+        "Salary (net pay)",
+        page.metric[5].label,
     ]
+    assert page.metric[5].label.startswith("Invested in FY ")
     assert "SAMPLECO" in page.warning[0].value  # no price yet
 
 
@@ -59,4 +62,4 @@ def test_documents_page_lists_uploads() -> None:
     ingest(samples.STOCK_CSV)
     page = _page("documents")
     assert not page.exception
-    assert page.dataframe[0].value["Status"].tolist() == ["processed"]
+    assert page.dataframe[0].value["Type"].tolist() == ["Stock tradebook"]

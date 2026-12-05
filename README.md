@@ -6,7 +6,7 @@ documents, get one reconciled ledger. See [docs/plan.md](docs/plan.md).
 **Core rule:** LLMs extract, reconcile and explain. Tax math is deterministic Python.
 
 **Status:** Phase 1 (Investment Dashboard). Upload a mutual fund CAS, stock tradebook or
-crypto trade export and see net worth, allocation, XIRR and holdings. Salary, tax and
+crypto trade export and see invested and current amounts, allocation and holdings. Tax and
 the ITR tab come in later phases.
 
 ## Run
@@ -29,7 +29,9 @@ Docker, Postgres and Redis will be set up at the end of the project.
 ### Login
 
 Click **Log in** in the sidebar. On first run you create a username and password. Only a salted hash
-of the password is stored. Reloading the page logs you out. If you forget the
+of the password is stored. The browser then stays logged in, across reloads and
+restarts, until you click **Log out**. Anyone who can use that browser can open the
+app. If you forget the
 password, remove the account (your data is kept) and create a new one:
 
 ```powershell
@@ -40,15 +42,18 @@ The login guards the web page only. It does not encrypt `data/finsight.db`.
 
 ## Documents
 
-Upload under **Documents & Review**. Files are read on your computer and not kept.
+Upload under **Documents & Review**: pick the document type, choose one file and, for a
+protected PDF, enter its password. Files are read on your computer and not kept. Only files
+that were added are listed; a failed upload shows an error that disappears after a few seconds.
 
 | File | What is needed |
 |---|---|
 | Salary slip | Text PDF with "Earnings" and "Deductions" blocks |
 | Mutual fund holdings | Groww holdings statement (.xlsx) |
 | Stock holdings | Groww stock holdings statement (.xlsx) |
+| Mutual fund transactions | Groww transaction history (.xlsx) |
 | Mutual funds | CAMS/KFintech **detailed** CAS (PDF), from the date of your first investment |
-| Stocks | Broker **tradebook** (CSV or .xlsx), covering all your trades |
+| Stocks | Broker **tradebook** or order history (CSV or .xlsx), covering all your trades |
 | Crypto | Exchange trade export (CSV or .xlsx) with prices in INR |
 
 A file that cannot be read completely adds nothing and says why. Uploading
